@@ -1,0 +1,24 @@
+name: Add licensed fish photo
+on:
+  push:
+    paths:
+      - .github/workflows/add-fish-photo.yml
+permissions:
+  contents: write
+jobs:
+  add-photo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Download and verify stock photo
+        run: |
+          curl --fail --location --silent --show-error 'https://images.pexels.com/photos/11118937/pexels-photo-11118937.jpeg?auto=compress&cs=tinysrgb&w=1200' --output fish-11118937.jpg
+          file fish-11118937.jpg | grep -q 'JPEG image data'
+          test $(wc -c < fish-11118937.jpg) -gt 10000
+      - name: Commit photo
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add fish-11118937.jpg
+          git diff --cached --quiet || git commit -m 'Add licensed fish fillet photo'
+          git push origin HEAD:main
