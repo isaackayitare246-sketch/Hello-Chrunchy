@@ -1,0 +1,86 @@
+y) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => !['reference', 'lookup_token'].includes(key))) return null;
+  if (typeof body.reference !== 'string' || !REFERENCE_RE.test(body.reference.trim()) ||
+      typeof body.lookup_token !== 'string' || !TOKEN_RE.test(body.lookup_token)) return null;
+  return { reference: body.reference.trim().toUpperCase(), lookup_token: body.lookup_token };
+}
+async function readBody(request) {
+  if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return null;
+  const declared = Number(request.headers.get('content-length') || 0);
+  if (declared > 8192 || !request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let length = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > 8192) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  let raw;
+  try { raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return null; }
+  try { return JSON.parse(raw); } catch { return null; }
+}
+async function hmacHex(secret, value) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
+  return [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+async function rateAllowed({ request, env, fetchImpl, action, discriminator = '', limit, windowSeconds }) {
+  const ip = requestIp(request);
+  const secret = env.RATE_LIMIT_HMAC_SECRET;
+  if (!ip || !secret || secret.length < 32) return false;
+  const scope_hash = await hmacHex(secret, `${action}\n${ip}\n${discriminator}`);
+  const result = await fetchImpl(`${env.SUPABASE_URL}/rest/v1/rpc/consume_order_rate_limit`, {
+    method: 'POST',
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ p_scope_hash: scope_hash, p_action: action, p_window_seconds: windowSeconds, p_max_requests: limit })
+  });
+  if (!result.ok) throw new Error('rate limiter unavailable');
+  return (await result.json()) === true;
+}
+async function backendRpc(env, fetchImpl, rpc, args) {
+  const response = await fetchImpl(`${env.SUPABASE_URL}/rest/v1/rpc/${rpc}`, {
+    method: 'POST',
+    headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify(args)
+  });
+  if (!response.ok) throw new Error('database operation failed');
+  return response.json();
+}
+async function verifyCaptcha(body, request, env, fetchImpl) {
+  const secret = env.TURNSTILE_SECRET_KEY;
+  if (!secret) return false;
+  const form = new URLSearchParams({ secret, response: body.turnstile_token });
+  const result = await fetchImpl('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString()
+  });
+  if (!result.ok) return false;
+  const checked = await result.json();
+  let expectedHost;
+  try { expectedHost = new URL(request.headers.get('origin')).hostname; } catch { return false; }
+  return checked.success === true && checked.hostname === expectedHost && checked.action === 'order_request';
+}
+function baseHandler({ env, fetchImpl = fetch, kind }) {
+  return async (request) => {
+    const cors = allowedCors(request, env);
+    if (!cors) return reply(403, { error: 'Request not allowed.' });
+    if (request.method === 'OPTIONS') return reply(204, null, cors);
+    if (request.method !== 'POST') return reply(405, { error: 'Method not allowed.' }, cors);
+    if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY || !env.RATE_LIMIT_HMAC_SECRET || env.RATE_LIMIT_HMAC_SECRET.length < 32) {
+      return reply(503, { error: 'Ordering service is unavailable.' }, cors);
+    }
+    let body;
+    try { body = await readBody(request); } catch { body = null; }
+    if (!body) return reply(400, { error: 'Invalid request.' }, cors);
+    try {
+      if (kind === 'submit') {
+        const input = 

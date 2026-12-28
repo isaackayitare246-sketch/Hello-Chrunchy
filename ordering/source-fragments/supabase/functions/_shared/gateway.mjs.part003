@@ -1,0 +1,37 @@
+validSubmit(body);
+        if (!input) return reply(400, { error: 'Check the request details and try again.' }, cors);
+        if (!await rateAllowed({ request, env, fetchImpl, action: 'submit', limit: 4, windowSeconds: 600 })) {
+          return reply(429, { error: 'Too many requests. Please try again later.' }, { ...cors, 'retry-after': '600' });
+        }
+        if (!await verifyCaptcha(input, request, env, fetchImpl)) return reply(400, { error: 'Complete the security check and try again.' }, cors);
+        const reference = await backendRpc(env, fetchImpl, 'submit_order', {
+          p_customer_name: input.customer_name, p_customer_phone: input.customer_phone,
+          p_items: input.items, p_fulfilment: input.fulfilment,
+          p_delivery_address: input.delivery_address, p_notes: input.notes, p_lookup_token: input.lookup_token
+        });
+        if (typeof reference !== 'string' || !REFERENCE_RE.test(reference)) throw new Error('unexpected reference');
+        return reply(200, { reference }, cors);
+      }
+      const input = validLookup(body);
+      if (!input) return reply(400, { error: 'Check the reference and private code.' }, cors);
+      const ipAllowed = await rateAllowed({ request, env, fetchImpl, action: 'lookup_ip', limit: 30, windowSeconds: 600 });
+      const refAllowed = await rateAllowed({ request, env, fetchImpl, action: 'lookup_ref', discriminator: input.reference, limit: 5, windowSeconds: 600 });
+      if (!ipAllowed || !refAllowed) return reply(429, { error: 'Too many lookups. Please try again later.' }, { ...cors, 'retry-after': '600' });
+      const rows = await backendRpc(env, fetchImpl, 'get_order_status', { p_reference: input.reference, p_lookup_token: input.lookup_token });
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!row) return reply(200, { request: null }, cors);
+      // Explicit projection: never serialize owner/customer PII or database internals.
+      return reply(200, { request: {
+        public_reference: row.public_reference, items: row.items, priced_items: row.priced_items,
+        total_rwf: row.total_rwf, fulfilment: row.fulfilment,
+        status: row.status, created_at: row.created_at
+      } }, cors);
+    } catch {
+      // Do not log request bodies, tokens, addresses, provider payloads or service errors.
+      return reply(503, { error: 'Ordering service is unavailable. Please retry later.' }, cors);
+    }
+  };
+}
+export function createSubmitHandler(options) { return baseHandler({ ...options, kind: 'submit' }); }
+export function createStatusHandler(options) { return baseHandler({ ...options, kind: 'status' }); }
+export { validSubmit, validLookup };
