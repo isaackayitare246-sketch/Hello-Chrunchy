@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSubmitHandler, createStatusHandler, validLookup, validSubmit } from '../supabase/functions/_shared/gateway.mjs';
+
+const origin = 'https://ordering.example';
+const TEST_SERVICE_ROLE_KEY = 's'.repeat(40);
+const TEST_RATE_HMAC_SECRET = 'r'.repeat(40);
+const TEST_TURNSTILE_SECRET = 't'.repeat(40);
+const env = {
+  ORDERING_ALLOWED_ORIGIN: origin,
+  SUPABASE_URL: 'https://project.example',
+  SUPABASE_SERVICE_ROLE_KEY: TEST_SERVICE_ROLE_KEY,
+  RATE_LIMIT_HMAC_SECRET: TEST_RATE_HMAC_SECRET,
+  TURNSTILE_SECRET_KEY: TEST_TURNSTILE_SECRET
+};
+const goodSubmit = {
+  customer_name: 'Sample Customer', customer_phone: '12345', items: [{ id: 'fish', quantity: 2 }, { id: 'coke', quantity: 1 }],
+  fulfilment: 'delivery', delivery_address: 'Kigali', notes: null,
+  lookup_token: 'T'.repeat(24), turnstile_token: 'captcha-token'
+};
+const headers = { origin, 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.9' };
+function request(path, body, extraHeaders = {}) {
+  return new Request(`https://edge.example/${path}`, {
+    method: 'POST', headers: { ...headers, ...extraHeaders }, body: JSON.stringify(body)
+  });
+}
+function fakeFetch({ captcha = { success: true, hostname: 'ordering.example', action: 'order_request' }, rate = true, submit = 'HC-A1B2C3D4E5F6', rows = [] } = {}) {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes('siteverify')) return Response.json(captcha);
+    if (String(url).includes('consume_order_rate_limit')) return Response.json(rate);
+    if (String(url).includes('/rpc/submit_order')) return Response.json(submit);
+    if (String(url).includes('/rpc/get_order_status')) return Response.json(rows);
+    throw new Error(`Unexpected fetch URL ${url}`);
+  };
+  return { fetchImpl, calls };
+}
+
+test('submit contract validates request, verifies CAPTCHA, calls service-only RPC and returns reference only', async () => {
+  const mock = fakeFetch();
+  const response = await createSubmitHandler({ env, fetchImpl: mock.fetchImpl })(request('submit-order', goodSubmit));
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.deepEqual(payload, { reference: 'HC-A1B2C3D4E5F6' });
+  const rpc = mock.calls.find((c) => c.url.includes('/rpc/submit_order'));
+  assert.ok(rpc);
+  assert.equal(rpc.options.headers.authorization, `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`);
+  assert.equal(rpc.options.headers.apikey, env.SUPABASE_SERVICE_ROLE_KEY);
+  const rpcPayload = JSON.parse(rpc.options.body);
+  assert.equal(rpcPayload.p_lookup_token, goodSubmit.lookup_token);
+  assert.deepEqual(rpcPayload.p_items, goodSubmit.items);
+  assert.equal(Object.hasOwn(rpcPayload, 'p_total_rwf'), false);
+  assert.equal(JSON.stringify(payload).includes(goodSubmit.lookup_token), false);
+  assert.equal(mock.calls.some((c) => c.url.includes('siteverify')), true);
+  assert.equal(mock.calls[0].url.includes('/rpc/consume_order_rate_limit'), true);
+});
+
+test('invalid payloads fail before any CAPTCHA or database call', async () => {
+  const mock = fakeFetch();
+  const invalid = [
+    { ...goodSubmit, customer_name: 'x'.repeat(101) },
+    { ...goodSubmit, customer_phone: 'abcde' },
+    { ...goodSubmit, fulfilment: 'delivery', delivery_address: '' },
+    { ...goodSubmit, fulfilment: 'pickup', delivery_address: 'Kigali' },
+    { ...goodSubmit, items: '2 fish' },
+    { ...goodSubmit, items: [{ id: 'fish', quantity: 1, unit_price_rwf: 1 }] },
+    { ...goodSubmit, items: [{ id: 'unknown', quantity: 1 }] },
+    { ...goodSubmit, items: [{ id: 'fish', quantity: 1 }, { id: 'fish', quantity: 2 }] },
+    { ...goodSubmit, items: [{ id: 'fish', quantity: 0 }] },
+    { ...goodSubmit, items: [{ id: 'fish', quantity: 1.5 }] },
+    { ...goodSubmit, items: [{ id: 'fish', quantity: 21 }] },
+    { ...goodSubmit, items: [] },
+    { ...goodSubmit, lookup_token: 'short' },
+    { ...goodSubmit, injected: true }
+  ];
+  for (const body of invalid) {
+    const response = await createSubmitHandler({ env, fetchImpl: mock.fetchImpl })(request('submit-order', body));
+    assert.equal(response.status, 400);
+  }
+  assert.equal(mock.calls.length, 0);
+  assert.equal(validSubmit({ ...goodSubmit, fulfilment: 'pickup' }), null);
+  assert.equal(validSubmit({ ...goodSubmit, delivery_address: '' }), null);
+  assert.deepEqual(validSubmit(goodSubmit)?.items, goodSubmit.items);
+});
+
+test('submit rej
