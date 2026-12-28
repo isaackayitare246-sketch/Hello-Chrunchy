@@ -1,0 +1,28 @@
+l"><span>Estimated total</span><strong id="price-total">RWF 0</strong></div><p class="price-caveat" id="menu-caveat">Planning estimate only — these prices are not authoritative. The owner must confirm menu availability, final prices and delivery before this request becomes an order.</p></section>
+          <div class="mobile-money-note"><b>Payment details, only after the owner confirms</b><p>Payment arrangements are confirmed directly by the owner. Payment is <strong>not verified by this page</strong>; do not treat this request or estimate as payment confirmation.</p></div>
+          <label id="address-wrap">Delivery location <span>*</span><textarea name="address" rows="2" maxlength="500" placeholder="Area, street or a helpful landmark" required></textarea></label>
+          <label>Anything else? <span class="optional-label">OPTIONAL</span><textarea name="notes" rows="2" maxlength="500" placeholder="Timing or other request"></textarea></label>
+          <div class="captcha-wrap" id="captcha-wrap" hidden><div id="turnstile-widget"></div><small>Complete the security check to send a request.</small></div>
+          <div class="no-payment"><span class="lock-icon">◇</span><span><b>No payment is taken here.</b><small>This sends a request only—not a confirmed order or price.</small></span></div>
+          <button class="button button-orange submit-button" id="submit-order" type="submit" disabled>Setup needed <span>↗</span></button>
+          <p class="form-footnote" id="order-gate-note">Supabase connection and business checks are not configured yet.</p>
+        </form>
+        <aside class="order-aside">
+          <div class="aside-card aside-dark"><div class="aside-number">01</div><div class="eyebrow eyebrow-light">A QUICK NOTE</div><h3>Request first.<br>Confirm together.</h3><p>The menu values and Kigali delivery fee shown are planning estimates, not authoritative prices. A team member must confirm the items, final amount and delivery before your request becomes an order.</p><div class="aside-rule"></div><span class="aside-foot">NO CHARGE · NO AUTOMATIC CONFIRMATION</span></div>
+          <div class="aside-card aside-orange"><div class="aside-number">02</div><h3>Keep your<br>tracking code.</h3><p>After setup, you’ll receive a reference and private access code. Keep them somewhere safe.</p><button class="aside-link" data-nav="track">Track a request <span>→</span></button></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="track-area" id="track">
+      <div class="section-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> PRIVATE STATUS</div><h2>Track your request<span class="orange-dot">.</span></h2></div><span class="section-index">02 / TRACK</span></div>
+      <div class="track-layout">
+        <form class="panel track-form" id="track-form"><div class="panel-top"><span>ONLY YOU CAN LOOK IT UP</span><span class="lock-icon">◇</span></div><p>Enter the reference and private access code shown when you submitted your request. Both are needed.</p><label>Order reference<input name="reference" autocomplete="off" autocapitalize="characters" maxlength="20" placeholder="HC-XXXXXXXX" required></label><label>Private access code<input name="lookupToken" autocomplete="off" maxlength="80" placeholder="Your private code" required></label><button class="button button-dark" type="submit" id="track-button" disabled>Check status <span>↗</span></button><p class="form-footnote" id="track-gate-note">Status lookup is unavailable until the secure connection is configured.</p><div id="tracking-result" class="result-box" aria-live="polite" hidden></div></form>
+        <div class="track-privacy"><span class="privacy-icon">✳</span><h3>Your status stays yours.</h3><p>Customer status is looked up through a protected database function using both your reference and private code. Customers cannot browse the order list.</p><span class="privacy-caption">PRIVATE BY DESIGN <i>•</i> NO PUBLIC ORDER FEED</span></div>
+      </div>
+    </section>
+
+    <section class="owner-area" id="owner">
+      <div class="section-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> STAFF ONLY</div><h2>Owner desk<span class="orange-dot">.</span></h2></div><span class="section-index">03 / OWNER</span></div>
+      <div class="owner-shell">
+        <form class="panel owner-login" id="owner-login"><div class="panel-top"><span>OWNER SIGN IN</span><span class="lock-icon">◇</span></div><p>Sign in with the owner account created in

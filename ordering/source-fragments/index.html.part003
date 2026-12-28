@@ -1,0 +1,9 @@
+ Supabase. There is no public sign-up.</p><label>Email<input name="email" type="email" autocomplete="username" required placeholder="Owner email"></label><label>Password<input name="password" type="password" autocomplete="current-password" required placeholder="Password"></label><button class="button button-dark" id="owner-signin" type="submit" disabled>Setup needed <span>↗</span></button><p class="form-footnote" id="owner-gate-note">Owner access is disabled until local Supabase config is supplied.</p></form>
+        <div class="owner-dashboard" id="owner-dashboard" hidden><div class="dashboard-bar"><div><span class="dashboard-kicker">HELLO CHRUNCHY / PRIVATE</span><h3>Order requests</h3></div><button class="button button-quiet" id="owner-signout">Sign out</button></div><div id="owner-orders" class="owner-orders" aria-live="polite"></div></div>
+      </div>
+    </section>
+  </main>
+  <footer><a class="brand brand-footer" href="#top"><span class="brand-mark">HC</span><span>HELLO<br><b>CHRUNCHY</b></span></a><span>MADE WITH CARE <i>•</i> KIGALI, RWANDA</span><span class="footer-status"><span class="stage-dot"></span> LOCAL DRAFT</span></footer>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
