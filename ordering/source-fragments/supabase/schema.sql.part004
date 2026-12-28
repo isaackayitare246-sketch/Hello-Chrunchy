@@ -1,0 +1,56 @@
+alues ('<auth-user-uuid>');
+-- Never grant anon insert/update/delete on orders or order_owners.
+-- Private Edge-gateway rate-limit storage. Only the SECURITY DEFINER RPC can touch it;
+-- raw IP addresses and customer details are never stored in this table.
+create table if not exists public.order_rate_limits (
+  scope_hash text not null check (scope_hash ~ '^[a-f0-9]{64}$'),
+  action text not null check (action in ('submit', 'lookup_ip', 'lookup_ref')),
+  window_started timestamptz not null,
+  request_count integer not null check (request_count > 0),
+  primary key (scope_hash, action)
+);
+alter table public.order_rate_limits enable row level security;
+create index if not exists order_rate_limits_window_idx on public.order_rate_limits (window_started);
+revoke all on table public.order_rate_limits from public, anon, authenticated, service_role;
+
+create or replace function public.consume_order_rate_limit(
+  p_scope_hash text, p_action text, p_window_seconds integer, p_max_requests integer
+)
+returns boolean language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_count integer;
+begin
+  if p_scope_hash is null or p_scope_hash !~ '^[a-f0-9]{64}$'
+     or p_action is null or p_action not in ('submit', 'lookup_ip', 'lookup_ref')
+     or p_window_seconds is null or p_window_seconds not between 60 and 3600
+     or p_max_requests is null or p_max_requests not between 1 and 100 then
+    raise exception 'Invalid rate-limit parameters.' using errcode = '22023';
+  end if;
+  -- Keep only a rolling day of pseudonymous limiter records, including at low traffic.
+  delete from public.order_rate_limits where window_started < now() - interval '1 day';
+  insert into public.order_rate_limits (scope_hash, action, window_started, request_count)
+  values (p_scope_hash, p_action, now(), 1)
+  on conflict (scope_hash, action)
+  do update set
+    window_started = case
+      when public.order_rate_limits.window_started <= now() - make_interval(secs => p_window_seconds) then now()
+      else public.order_rate_limits.window_started
+    end,
+    request_count = case
+      when public.order_rate_limits.window_started <= now() - make_interval(secs => p_window_seconds) then 1
+      else public.order_rate_limits.request_count + 1
+    end
+  returning request_count into v_count;
+  return v_count <= p_max_requests;
+end;
+$$;
+revoke all on function public.consume_order_rate_limit(text,text,integer,integer) from public, anon, authenticated;
+grant execute on function public.consume_order_rate_limit(text,text,integer,integer) to service_role;
+
+-- Admin-only enrollment after creating the owner in Supabase Auth:
+-- insert into public.order_owners (user_id) values ('<auth-user-uuid>');
+-- Never grant anon insert/update/delete on orders or order_owners.
+-- Keep public ordering paused until the gateway, CAPTCHA/rate-limit controls,
+-- privacy notice, business details and end-to-end security tests are verified.
