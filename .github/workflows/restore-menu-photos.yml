@@ -24,15 +24,8 @@ jobs:
               head='data-name="'+label+'"'
               assert content.count(head)==1
               left,sep,right=content.partition(head)
-              empty='
-<div class="rounded overflow-hidden bg-dark-surface-container-high">
-
-</div>'
-              full='
-<div class="rounded overflow-hidden bg-dark-surface-container-high">
-
-'+img[0]+'
-</div>'
+              empty='\n<div class="rounded overflow-hidden bg-dark-surface-container-high">\n\n</div>'
+              full='\n<div class="rounded overflow-hidden bg-dark-surface-container-high">\n\n'+img[0]+'\n</div>'
               assert right.startswith(' data-price=')
               assert right.count(empty)>=1
               right=right.replace(empty,full,1)
