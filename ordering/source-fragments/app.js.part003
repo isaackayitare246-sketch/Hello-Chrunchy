@@ -1,0 +1,110 @@
+tatus function and secure connection are deployed and verified.';
+}
+if (client && ownerReady) {
+  ownerButton.disabled = false;
+  ownerButton.innerHTML = 'Sign in <span>↗</span>';
+  $('#owner-gate-note').textContent = 'No public sign-up. Owner account must already exist in Supabase Auth and be approved in order_owners.';
+} else {
+  ownerButton.disabled = true;
+  ownerButton.textContent = 'Owner access paused';
+  $('#owner-gate-note').textContent = 'Paused: owner access remains disabled until its schema and account are verified.';
+}
+
+function makeAccessCode() {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}
+function copyControl(value, label) {
+  const row = makeEl('div', 'receipt-line');
+  const valueBox = makeEl('div');
+  valueBox.append(makeEl('small', '', label), makeEl('code', '', value));
+  const copy = makeEl('button', 'copy-button', 'Copy');
+  copy.type = 'button';
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      copy.textContent = 'Copied';
+      setTimeout(() => { copy.textContent = 'Copy'; }, 1400);
+    } catch {
+      showToast('Select and copy the code manually.');
+    }
+  });
+  row.append(valueBox, copy);
+  return row;
+}
+function makeReceipt(reference, token) {
+  const box = makeEl('div', 'result-box receipt-box');
+  box.setAttribute('aria-live', 'polite');
+  box.append(makeEl('h3', '', 'Request sent for review'), makeEl('p', '', 'This is not a confirmed order. Keep both details below to check private status; the access code will not be shown again.'));
+  box.append(copyControl(reference, 'REFERENCE'), copyControl(token, 'PRIVATE ACCESS CODE'));
+  box.append(makeEl('p', 'receipt-note', 'Wait for the owner to confirm availability, price and fulfilment directly. No payment was taken.'));
+  return box;
+}
+
+orderForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!client || !publicReady) return;
+  const values = new FormData(orderForm);
+  const fulfilment = 'delivery';
+  const items = selectedItems();
+  const customerName = String(values.get('customerName') || '').trim();
+  const customerPhone = String(values.get('customerPhone') || '').trim();
+  const address = String(values.get('address') || '').trim();
+  if (!customerName || !customerPhone || !address) {
+    orderForm.reportValidity();
+    return;
+  }
+  if (!items) {
+    $('#menu-error').textContent = 'Enter whole quantities from 0 to 20.';
+    menuHost.querySelector(':invalid')?.focus();
+    return;
+  }
+  if (!items.length) {
+    $('#menu-error').textContent = 'Choose at least one menu item to continue.';
+    menuHost.querySelector('input')?.focus();
+    return;
+  }
+  if (!turnstileToken) {
+    showToast('Complete the security check first.');
+    return;
+  }
+  const token = makeAccessCode();
+  orderButton.disabled = true;
+  orderButton.textContent = 'Sending request…';
+  try {
+    const { data, error } = await client.functions.invoke('submit-order', {
+      body: {
+        customer_name: customerName,
+        customer_phone: customerPhone,
+        items,
+        fulfilment,
+        delivery_address: address,
+        notes: String(values.get('notes') || '').trim() || null,
+        lookup_token: token,
+        turnstile_token: turnstileToken
+      }
+    });
+    if (error) throw error;
+    const reference = String(data?.reference || '').trim();
+    if (!reference) throw new Error('The database did not return an order reference.');
+    const receipt = makeReceipt(reference, token);
+    orderForm.querySelector('.receipt-box')?.remove();
+    orderForm.append(receipt);
+    orderForm.reset();
+    for (const input of menuHost.querySelectorAll('[data-menu-id]')) input.value = '0';
+    addressInput.required = true;
+    updatePricePreview();
+    const trackRef = trackForm.elements.reference;
+    const trackToken = trackForm.elements.lookupToken;
+    trackRef.value = reference;
+    trackToken.value = token;
+    showToast('Request sent. Keep your private access code.');
+    receipt.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch {
+    showToast('Request could not be sent. Please retry.');
+  } finally {
+    turnstileToken = '';
+    if (window.turnstile && turnstileWidgetId !== null) window.turnstile.reset(turnstileWidgetId);
+    orderButton.disabled = !publicReady;
+    orderButton.innerHTML = publicReady ? 'Send order request <sp
