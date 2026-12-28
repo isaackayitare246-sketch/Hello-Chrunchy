@@ -1,0 +1,70 @@
+  option.value = status;
+      option.textContent = statusLabel(status);
+      option.selected = status === order.status;
+      select.append(option);
+    }
+    select.addEventListener('change', async () => {
+      select.disabled = true;
+      const { error: updateError } = await client.from('orders').update({ status: select.value }).eq('id', order.id);
+      select.disabled = false;
+      if (updateError) {
+        showToast('Status was not changed. Check RLS setup.');
+        console.error('Owner status update failed', updateError);
+        select.value = order.status;
+      } else {
+        order.status = select.value;
+        showToast(`Status updated to ${statusLabel(order.status)}.`);
+      }
+    });
+    controls.append(select);
+    article.append(details, controls);
+    host.append(article);
+  }
+}
+
+async function enterOwnerDesk(user) {
+  const { data, error } = await client.from('order_owners').select('user_id').eq('user_id', user.id).maybeSingle();
+  if (error || !data) {
+    await client.auth.signOut();
+    showToast('This account is not listed as an approved owner.');
+    return false;
+  }
+  ownerLogin.hidden = true;
+  $('#owner-dashboard').hidden = false;
+  await loadOrders();
+  return true;
+}
+
+ownerLogin.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!client || !ownerReady) return;
+  const email = String(ownerLogin.elements.email.value || '').trim();
+  const password = String(ownerLogin.elements.password.value || '');
+  ownerButton.disabled = true;
+  ownerButton.textContent = 'Signing in…';
+  try {
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    const allowed = await enterOwnerDesk(data.user);
+    if (!allowed) $('#owner-gate-note').textContent = 'Owner sign-in succeeded, but this account is not approved in order_owners.';
+  } catch (error) {
+    console.error('Owner sign-in failed', error);
+    showToast('Could not sign in. Check the owner credentials and Supabase setup.');
+  } finally {
+    ownerButton.disabled = !ownerReady;
+    ownerButton.innerHTML = ownerReady ? 'Sign in <span>↗</span>' : 'Owner access paused';
+  }
+});
+
+$('#owner-signout').addEventListener('click', async () => {
+  if (client) await client.auth.signOut();
+  $('#owner-dashboard').hidden = true;
+  ownerLogin.hidden = false;
+  ownerLogin.reset();
+  showToast('Signed out.');
+});
+
+if (client && ownerReady) {
+  const { data } = await client.auth.getSession();
+  if (data?.session?.user) await enterOwnerDesk(data.session.user);
+}

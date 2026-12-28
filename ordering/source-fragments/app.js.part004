@@ -1,0 +1,83 @@
+an>↗</span>' : 'Ordering paused';
+  }
+});
+
+trackForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!client || !trackingReady) return;
+  const reference = String(trackForm.elements.reference.value || '').trim().toUpperCase();
+  const token = String(trackForm.elements.lookupToken.value || '').trim();
+  const result = $('#tracking-result');
+  trackButton.disabled = true;
+  trackButton.textContent = 'Checking…';
+  result.hidden = true;
+  try {
+    const { data, error } = await client.functions.invoke('get-order-status', {
+      body: { reference, lookup_token: token }
+    });
+    if (error) throw error;
+    const row = data?.request || null;
+    if (!row) {
+      showResult(result, 'No matching request found. Check the reference and private access code, then try again.', true);
+      return;
+    }
+    const card = document.createDocumentFragment();
+    card.append(makeEl('h3', '', `Request ${row.public_reference}`));
+    const statusLine = makeEl('p');
+    statusLine.append(document.createTextNode('Current status: '), makeEl('span', 'status-pill', String(row.status || 'received').replaceAll('_', ' ')));
+    card.append(makeEl('p', '', 'Requested items:'));
+    card.append(itemsList(row.priced_items?.length ? row.priced_items : row.items));
+    if (Number.isFinite(Number(row.total_rwf))) card.append(makeEl('p', 'backend-total', `Backend estimate: ${money(Number(row.total_rwf))} · not a confirmed price`));
+    card.append(makeEl('p', '', `Delivery requested · Sent ${new Date(row.created_at).toLocaleString()}`));
+    card.append(makeEl('p', '', 'This request is not final until the owner confirms the price and fulfilment with you.'));
+    showResult(result, card);
+  } catch {
+    showResult(result, 'Status lookup is unavailable right now. Check your details and retry.', true);
+  } finally {
+    trackButton.disabled = !trackingReady;
+    trackButton.innerHTML = 'Check status <span>↗</span>';
+  }
+});
+
+function statusLabel(status) {
+  return String(status || '').replaceAll('_', ' ');
+}
+async function loadOrders() {
+  const host = $('#owner-orders');
+  host.replaceChildren();
+  const { data, error } = await client.from('orders')
+    .select('id,public_reference,customer_name,customer_phone,items,priced_items,items_subtotal_rwf,delivery_fee_rwf,total_rwf,fulfilment,delivery_address,notes,status,created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) {
+    host.append(makeEl('div', 'empty-state', 'Could not load requests. Check the owner account, RLS policy and schema setup.'));
+    console.error('Owner order load failed', error);
+    return;
+  }
+  if (!data?.length) {
+    host.append(makeEl('div', 'empty-state', 'No order requests yet.'));
+    return;
+  }
+  const statuses = ['new', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled'];
+  for (const order of data) {
+    const article = makeEl('article', 'order-row');
+    const details = makeEl('div');
+    details.append(makeEl('h4', '', `${order.public_reference} · ${order.customer_name}`));
+    details.append(makeEl('p', '', `${order.customer_phone} · Delivery`));
+    details.append(makeEl('p', '', 'Requested items:'));
+    const hasPricedItems = Array.isArray(order.priced_items) && order.priced_items.length > 0;
+    details.append(itemsList(hasPricedItems ? order.priced_items : order.items));
+    if (hasPricedItems && Number.isFinite(Number(order.items_subtotal_rwf)) && Number.isFinite(Number(order.delivery_fee_rwf)) && Number.isFinite(Number(order.total_rwf))) {
+      details.append(makeEl('p', 'backend-total', `Backend subtotal ${money(Number(order.items_subtotal_rwf))} + delivery ${money(Number(order.delivery_fee_rwf))} = ${money(Number(order.total_rwf))} · estimate only`));
+    }
+    else details.append(makeEl('p', 'backend-total missing-total', 'Backend total not returned for this request'));
+    if (order.delivery_address) details.append(makeEl('p', '', `Location: ${order.delivery_address}`));
+    if (order.notes) details.append(makeEl('p', '', `Note: ${order.notes}`));
+    details.append(makeEl('p', 'owner-meta', `Received ${new Date(order.created_at).toLocaleString()}`));
+    const controls = makeEl('div');
+    controls.append(makeEl('span', 'owner-meta', 'REQUEST STATUS'));
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', `Status for ${order.public_reference}`);
+    for (const status of statuses) {
+      const option = document.createElement('option');
+    
