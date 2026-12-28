@@ -1,0 +1,3 @@
+# Local-only future credentials/config overrides
+supabase-config.local.js
+.env*
