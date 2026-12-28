@@ -1,0 +1,43 @@
+name: Apply water photo
+on:
+  push:
+    branches: [fix/juni-water-photo]
+    paths: ['.github/workflows/juni-water.yml']
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/juni-water-photo
+      - name: Update water picture
+        run: |
+          python3 - <<'PY'
+          import base64,hashlib,re
+          from pathlib import Path
+          parts=sorted(Path('.staging').glob('water-*.txt'))
+          assert len(parts)==4
+          img=base64.b64decode(''.join(p.read_text() for p in parts),validate=True)
+          assert hashlib.sha256(img).hexdigest()=='d1d93ffb868b2dcc0c68497f4f84849418af68f7bb575a131a7d0e625c120cf6'
+          out=Path('docs/images/inyange-water.jpg');out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(img)
+          for filename in ['index.html','docs/index.html']:
+              p=Path(filename);s=p.read_text()
+              src='docs/images/inyange-water.jpg' if filename=='index.html' else 'images/inyange-water.jpg'
+              name='Mineral water (1 bottle)'
+              pattern=r'(<article\b[^>]*data-name="'+re.escape(name)+r'"[^>]*>)(.*?)(</article>)'
+              m=re.search(pattern,s,re.S);assert m, (filename,name)
+              replacement='<div class="drink-photo" data-design-text-token="label-lg"><img alt="Inyange mineral water in a plastic bottle" src="'+src+'"/></div>'
+              body,n=re.subn(r'<div class="drink-photo"[^>]*>.*?</div>(?:\s*<small class="drink-credit">.*?</small>)?',lambda _:replacement,m.group(2),count=1,flags=re.S)
+              assert n==1
+              s=s[:m.start(2)]+body+s[m.end(2):];p.write_text(s)
+          for p in parts:p.unlink()
+          PY
+      - name: Commit changes
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -- index.html docs/index.html docs/images/inyange-water.jpg .staging
+          git commit -m 'Use provided Inyange water photo'
+          git push origin HEAD:fix/juni-water-photo
