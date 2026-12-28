@@ -1,0 +1,101 @@
+ntities from 0 to 20.'));
+  else if (!selected.length) lines.append(makeEl('p', 'price-empty', 'Choose menu items to see an estimate.'));
+  for (const choice of selected) {
+    const item = MENU.find((entry) => entry.id === choice.id);
+    const amount = item.price * choice.quantity;
+    subtotal += amount;
+    const line = makeEl('div', 'price-line');
+    line.append(makeEl('span', '', `${item.label} × ${choice.quantity}`), makeEl('b', '', money(amount)));
+    lines.append(line);
+  }
+  if (selected.length) {
+    const fee = makeEl('div', 'price-line delivery-price-line');
+    fee.append(makeEl('span', '', 'Kigali delivery fee'), makeEl('b', '', money(DELIVERY_FEE)));
+    lines.append(fee);
+  }
+  $('#price-total').textContent = money(selected.length ? subtotal + DELIVERY_FEE : 0);
+  $('#menu-error').textContent = choices === null
+    ? 'Enter whole quantities from 0 to 20.'
+    : selected.length ? '' : 'Choose at least one menu item to continue.';
+}
+function itemsList(items) {
+  const list = makeEl('ul', 'structured-items');
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (!item || typeof item.id !== 'string') continue;
+      const menuItem = MENU.find((entry) => entry.id === item.id);
+      const qty = Number(item.quantity);
+      const label = typeof item.name === 'string' && item.name ? item.name : menuItem?.label;
+      if (menuItem && Number.isSafeInteger(qty) && qty > 0) list.append(makeEl('li', '', `${label} × ${qty}`));
+    }
+    if (list.childElementCount) return list;
+  }
+  return makeEl('p', 'legacy-item-text', typeof items === 'string' && items ? items : 'No item details returned');
+}
+function goTo(id) {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function loadTurnstile() {
+  if (!backendReady || !TURNSTILE_SITE_KEY) return;
+  const widget = $('#captcha-wrap');
+  widget.hidden = false;
+  const render = () => {
+    if (!window.turnstile || turnstileWidgetId !== null) return;
+    turnstileWidgetId = window.turnstile.render('#turnstile-widget', {
+      sitekey: TURNSTILE_SITE_KEY,
+      action: 'order_request',
+      callback: (token) => { turnstileToken = token; },
+      'expired-callback': () => { turnstileToken = ''; },
+      'error-callback': () => { turnstileToken = ''; }
+    });
+  };
+  if (window.turnstile) { render(); return; }
+  const script = document.createElement('script');
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  script.async = true;
+  script.defer = true;
+  script.onload = render;
+  script.onerror = () => { $('#order-gate-note').textContent = 'Security check could not load; ordering remains paused.'; };
+  document.head.append(script);
+}
+loadTurnstile();
+
+document.querySelectorAll('[data-nav]').forEach((button) => {
+  button.addEventListener('click', () => goTo(button.dataset.nav === 'owner' ? 'owner' : button.dataset.nav));
+});
+renderMenuPicker();
+updatePricePreview();
+
+const addressInput = orderForm.elements.address;
+addressInput.required = true;
+
+if (backendReady) {
+  try {
+    const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
+    client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+  } catch (error) {
+    console.error('Could not load Supabase client', error);
+    $('#order-gate-note').textContent = 'Could not load the Supabase client. Check the local network/CDN, then retry.';
+    $('#track-gate-note').textContent = 'Could not load the Supabase client. Check the local network/CDN, then retry.';
+    $('#owner-gate-note').textContent = 'Could not load the Supabase client. Check the local network/CDN, then retry.';
+  }
+}
+
+if (client && publicReady) {
+  orderButton.disabled = false;
+  orderButton.innerHTML = 'Send order request <span>↗</span>';
+  $('#order-gate-note').textContent = 'Request only. A team member must confirm availability and price.';
+} else {
+  orderButton.disabled = true;
+  orderButton.textContent = 'Ordering paused';
+  $('#order-gate-note').textContent = 'Paused: schema, business details, project key and public abuse controls must all be verified first.';
+}
+if (client && trackingReady) {
+  trackButton.disabled = false;
+  $('#track-gate-note').textContent = 'Your private code is required; there is no public order list.';
+} else {
+  trackButton.disabled = true;
+  $('#track-gate-note').textContent = 'Status lookup stays paused until the s
