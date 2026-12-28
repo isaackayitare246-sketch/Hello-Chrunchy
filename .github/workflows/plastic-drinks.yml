@@ -20,7 +20,7 @@ jobs:
           images = {
             'Coke': ('Coca-Cola in a plastic bottle', 'https://upload.wikimedia.org/wikipedia/commons/6/69/Coca_cola_bottle_-_300ml_plastic_-_front_-_01.jpg', 'https://commons.wikimedia.org/wiki/File:Coca_cola_bottle_-_300ml_plastic_-_front_-_01.jpg', 'Anna Frodesiak', 'https://creativecommons.org/publicdomain/zero/1.0/', 'CC0 1.0'),
             'Fanta Orange': ('Fanta Orange in a plastic bottle', 'https://upload.wikimedia.org/wikipedia/commons/f/fb/Fanta_1500ml.jpg', 'https://commons.wikimedia.org/wiki/File:Fanta_1500ml.jpg', 'Coca Cola Enterprises Sverige AB', 'https://creativecommons.org/licenses/by/3.0/', 'CC BY 3.0'),
-            'Mineral Water': ('Water in plastic bottles', 'https://upload.wikimedia.org/wikipedia/commons/0/0d/PET_Bottle_Water.jpg', 'https://commons.wikimedia.org/wiki/File:PET_Bottle_Water.jpg', 'Ravitave', 'https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0')
+            'Mineral water (1 bottle)': ('Water in plastic bottles', 'https://upload.wikimedia.org/wikipedia/commons/0/0d/PET_Bottle_Water.jpg', 'https://commons.wikimedia.org/wiki/File:PET_Bottle_Water.jpg', 'Ravitave', 'https://creativecommons.org/licenses/by-sa/4.0/', 'CC BY-SA 4.0')
           }
           for filename in ['index.html','docs/index.html']:
               p=Path(filename); s=p.read_text()
