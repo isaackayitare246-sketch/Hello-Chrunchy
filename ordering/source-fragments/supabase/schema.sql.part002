@@ -1,0 +1,102 @@
+c.order_owners;
+create policy "owner can read own approval" on public.order_owners
+  for select to authenticated using (auth.uid() = user_id);
+
+create or replace function public.is_order_owner()
+returns boolean language sql stable security definer
+set search_path = public, pg_temp
+as $$
+  select exists (select 1 from public.order_owners oo where oo.user_id = auth.uid());
+$$;
+revoke all on function public.is_order_owner() from public, anon;
+grant execute on function public.is_order_owner() to authenticated;
+
+drop policy if exists "approved owners can read orders" on public.orders;
+create policy "approved owners can read orders" on public.orders
+  for select to authenticated using (public.is_order_owner());
+drop policy if exists "approved owners can update orders" on public.orders;
+create policy "approved owners can update orders" on public.orders
+  for update to authenticated using (public.is_order_owner())
+  with check (public.is_order_owner());
+
+-- Remove the former free-text RPC so the server-only API cannot accept
+-- unpriced item descriptions. The new contract takes structured {id, quantity} JSON.
+drop function if exists public.submit_order(text,text,text,text,text,text,text);
+create or replace function public.submit_order(
+  p_customer_name text,
+  p_customer_phone text,
+  p_items jsonb,
+  p_fulfilment text,
+  p_delivery_address text,
+  p_notes text,
+  p_lookup_token text
+)
+returns text language plpgsql security definer
+set search_path = public, extensions, pg_temp
+as $$
+declare
+  v_reference text;
+  v_lookup_hash text;
+  v_address text;
+  v_notes text;
+  v_item jsonb;
+  v_id text;
+  v_quantity_text text;
+  v_quantity integer;
+  v_name text;
+  v_unit_price integer;
+  v_line_total integer;
+  v_subtotal integer := 0;
+  v_delivery_fee integer;
+  v_total integer;
+  v_seen_ids text[] := array[]::text[];
+  v_priced_items jsonb := '[]'::jsonb;
+  v_items_text text := '';
+begin
+  if p_customer_name is null or char_length(btrim(p_customer_name)) not between 1 and 100 then
+    raise exception 'Enter a valid name.' using errcode = '22023';
+  end if;
+  if p_customer_phone is null
+     or char_length(btrim(p_customer_phone)) not between 5 and 32
+     or p_customer_phone !~ '^[0-9+(). -]{5,32}$'
+     or char_length(regexp_replace(p_customer_phone, '[^0-9]', '', 'g')) < 5 then
+    raise exception 'Enter a valid phone number.' using errcode = '22023';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) is distinct from 'array' then
+    raise exception 'Choose valid menu items.' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_items) not between 1 and 8 then
+    raise exception 'Choose between one and eight menu items.' using errcode = '22023';
+  end if;
+  for v_item in select value from jsonb_array_elements(p_items) loop
+    if jsonb_typeof(v_item) is distinct from 'object' then
+      raise exception 'Each menu item must be an object.' using errcode = '22023';
+    end if;
+    if (select count(*) from jsonb_object_keys(v_item)) <> 2
+       or not (v_item ? 'id') or not (v_item ? 'quantity')
+       or jsonb_typeof(v_item->'id') is distinct from 'string'
+       or jsonb_typeof(v_item->'quantity') is distinct from 'number' then
+      raise exception 'Each menu item needs only an id and quantity.' using errcode = '22023';
+    end if;
+    v_id := v_item->>'id';
+    v_quantity_text := v_item->>'quantity';
+    if v_id = any(v_seen_ids) then
+      raise exception 'Duplicate menu item ids are not allowed.' using errcode = '22023';
+    end if;
+    if v_quantity_text is null or v_quantity_text !~ '^[1-9][0-9]?$' then
+      raise exception 'Menu item quantities must be whole positive numbers.' using errcode = '22023';
+    end if;
+    v_quantity := v_quantity_text::integer;
+    if v_quantity > 20 then
+      raise exception 'Menu item quantity is too large.' using errcode = '22023';
+    end if;
+    case v_id
+      when 'fish' then v_name := 'Fish (2 pieces)'; v_unit_price := 9000;
+      when 'fries' then v_name := 'Fries'; v_unit_price := 9000;
+      when 'combo' then v_name := 'Fish and fries combo'; v_unit_price := 17000;
+      when 'coke' then v_name := 'Coke'; v_unit_price := 1500;
+      when 'fanta_orange' then v_name := 'Fanta Orange'; v_unit_price := 1500;
+      when 'fanta_pineapple' then v_name := 'Fanta Pineapple'; v_unit_price := 1500;
+      when 'fanta_citron' then v_name := 'Fanta Citron'; v_unit_price := 1500;
+      when 'water' then v_name := 'Water'; v_unit_price := 1000;
+      else raise exception 'Unknown menu
