@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171615">
+  <title>Order requests · Hello Chrunchy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="stage-banner"><span class="stage-dot"></span> PRIVATE LOCAL STAGING <span class="stage-sep">/</span> Ordering is paused until setup is verified</div>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="Hello Chrunchy home"><span class="brand-mark">HC</span><span>HELLO<br><b>CHRUNCHY</b></span></a>
+    <div class="header-note"><span class="open-dot"></span> Freshly made, on request</div>
+    <a class="owner-link" href="#owner" data-nav="owner">Owner <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eyebrow-line"></span> CRISPY FISH · HOT FRIES</div>
+        <h1>Good food.<br><em>No guesswork.</em></h1>
+        <p>Send an order request and we’ll confirm availability, price and delivery details with you before anything is final.</p>
+        <div class="hero-actions"><button class="button button-orange" data-nav="order">Start an order <span>↓</span></button><button class="text-button" data-nav="track">Check an order <span>→</span></button></div>
+      </div>
+      <div class="hero-art" aria-label="Photo of breaded fish fillets">
+        <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+        <div class="art-sticker">MADE<br>FRESH<br><b>✳</b></div>
+        <div class="hero-photo"><img src="../fish-11118937.jpg" alt="Golden breaded fish fillets on a serving board"></div>
+        <div class="art-caption"><span>01 — THE GOOD STUFF</span><span>MADE WITH CARE</span></div>
+      </div>
+      <div class="hero-bottom"><span>LOCAL ORDER REQUESTS</span><span>KIGALI <i>•</i> RWANDA</span></div>
+    </section>
+
+    <section class="how-strip" aria-label="How ordering works">
+      <div><span class="step-no">01</span><b>Tell us what you’d like</b><small>Share your request and contact details.</small></div>
+      <div><span class="step-no">02</span><b>We check the details</b><small>Availability, price and fulfilment are confirmed with you.</small></div>
+      <div><span class="step-no">03</span><b>Follow your request</b><small>Use your private reference and access code.</small></div>
+    </section>
+
+    <section class="order-area" id="order">
+      <div class="section-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR NEXT BITE</div><h2>Make a request<span class="orange-dot">.</span></h2></div><span class="section-index">01 / ORDER</span></div>
+      <div class="order-layout">
+        <form class="panel order-form" id="order-form">
+          <div class="panel-top"><span>ORDER DETAILS</span><span class="required-label">* REQUIRED</span></div>
+          <label>Your name <span>*</span><input name="customerName" autocomplete="name" maxlength="100" placeholder="Name" required></label>
+          <label>Phone number <span>*</span><input name="customerPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="32" pattern="[0-9+(). -]{5,32}" title="Use 5–32 digits, spaces, or common phone punctuation" placeholder="Number we can reach you on" required></label>
+          <fieldset class="menu-picker" aria-describedby="menu-caveat"><legend>Choose your menu <span>*</span></legend><p class="menu-intro">Set a quantity for each item. You can leave anything you don’t want at zero.</p><div class="menu-grid" id="menu-items"></div><p class="menu-error" id="menu-error" aria-live="polite"></p></fieldset>
+          <div class="delivery-only"><b>Delivery within Kigali</b><small>RWF 1,500 delivery fee · pickup is not available</small></div>
+          <section class="price-preview" aria-live="polite" aria-label="Estimated price preview"><div class="price-preview-heading"><b>Price preview</b><span>RWF · estimate only</span></div><div id="price-lines"><p class="price-empty">Choose menu items to see an estimate.</p></div><div class="price-tota
