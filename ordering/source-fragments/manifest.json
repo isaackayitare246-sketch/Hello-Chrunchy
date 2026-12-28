@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "notice": "Exact UTF-8 source fragments; restore before tests or preview. This archive is not a deployment artifact.",
+  "files": [
+    {
+      "path": "app.js",
+      "direct": false,
+      "parts": [
+        "source-fragments/app.js.part001",
+        "source-fragments/app.js.part002",
+        "source-fragments/app.js.part003",
+        "source-fragments/app.js.part004",
+        "source-fragments/app.js.part005"
+      ],
+      "chars": 20552,
+      "sha256": "6ae18002cbbb7e30f9121f7ab15169d2a78534c7d6198af05afec236ed27c5e5"
+    },
+    {
+      "path": "index.html",
+      "direct": false,
+      "parts": [
+        "source-fragments/index.html.part001",
+        "source-fragments/index.html.part002",
+        "source-fragments/index.html.part003"
+      ],
+      "chars": 10249,
+      "sha256": "6c7e728a8e6286d866cf2ae3ffd85bf60e6f4100c88e502ba52296a8151e9d41"
+    },
+    {
+      "path": "styles.css",
+      "direct": false,
+      "parts": [
+        "source-fragments/styles.css.part001",
+        "source-fragments/styles.css.part002",
+        "source-fragments/styles.css.part003",
+        "source-fragments/styles.css.part004",
+        "source-fragments/styles.css.part005"
+      ],
+      "chars": 20135,
+      "sha256": "54e1da81282842211c11240f5df9ea73a4542733d0940a1f6922aaff14f726fa"
+    },
+    {
+      "path": "supabase/functions/_shared/gateway.mjs",
+      "direct": false,
+      "parts": [
+        "source-fragments/supabase/functions/_shared/gateway.mjs.part001",
+        "source-fragments/supabase/functions/_shared/gateway.mjs.part002",
+        "source-fragments/supabase/functions/_shared/gateway.mjs.part003"
+      ],
+      "chars": 11669,
+      "sha256": "7771cd0c1d9c8f2ee0850a8eb898097d93bb958f9ab33f915c2f34c1d60c979f"
+    },
+    {
+      "path": "supabase/schema.sql",
+      "direct": false,
+      "parts": [
+        "source-fragments/supabase/schema.sql.part001",
+        "source-fragments/supabase/schema.sql.part002",
+        "source-fragments/supabase/schema.sql.part003",
+        "source-fragments/supabase/schema.sql.part004"
+      ],
+      "chars": 16439,
+      "sha256": "5f2687cfe11c7e39e721d83ac03073b9cd1d7ceea6da123916a248828379b8a1"
+    },
+    {
+      "path": "tests/gateway.test.mjs",
+      "direct": false,
+      "parts": [
+        "source-fragments/tests/gateway.test.mjs.part001",
+        "source-fragments/tests/gateway.test.mjs.part002"
+      ],
+      "chars": 8723,
+      "sha256": "835197d264823d7022177151c9be2df4a571bdce197b380df4e834047a31afb1"
+    }
+  ]
+}
