@@ -1,6 +1,6 @@
 # Hello Chrunchy — private ordering draft
 
-This folder is a **separate, unlaunched ordering draft**. Its source is visible in this public repository, but it does not replace or modify the existing Stitch-based site at the repository root. Nothing here has been deployed or connected to a live ordering flow. Keep any local config overrides out of git.
+This folder remains a **separate, local-only staging app**. It does not replace or modify the existing Stitch-based site at the repository root. Nothing here has been deployed or connected to a live ordering flow.
 
 ## Canonical implementation
 
