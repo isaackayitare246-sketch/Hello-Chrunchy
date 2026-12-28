@@ -1,0 +1,96 @@
+const JSON_HEADERS = {
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store, max-age=0',
+  'x-content-type-options': 'nosniff',
+  'vary': 'Origin'
+};
+const REFERENCE_RE = /^HC-[A-Fa-f0-9]{12}$/i;
+const TOKEN_RE = /^[A-Za-z0-9_-]{24}$/;
+const PHONE_RE = /^[0-9+(). -]{5,32}$/;
+const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+function reply(status, payload, cors = {}) {
+  return new Response(payload === null ? null : JSON.stringify(payload), {
+    status,
+    headers: { ...JSON_HEADERS, ...cors }
+  });
+}
+function allowedCors(request, env) {
+  const configured = env.ORDERING_ALLOWED_ORIGIN;
+  const origin = request.headers.get('origin');
+  if (!configured || !origin) return null;
+  try {
+    const allowed = new URL(configured).origin;
+    if (new URL(origin).origin !== allowed || origin !== allowed) return null;
+    return {
+      'access-control-allow-origin': allowed,
+      'access-control-allow-methods': 'POST, OPTIONS',
+      'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info',
+      'access-control-max-age': '600'
+    };
+  } catch { return null; }
+}
+function requestIp(request) {
+  // Supabase's ingress must overwrite/append this header; when appending, take the
+  // final (proxy-added) address rather than a client-supplied first value.
+  const forwarded = request.headers.get('x-forwarded-for');
+  const candidate = request.headers.get('cf-connecting-ip') || request.headers.get('x-real-ip') ||
+    (forwarded ? forwarded.split(',').at(-1).trim() : '');
+  if (!candidate || candidate.length > 64 || CONTROL_RE.test(candidate) || !/^[0-9a-fA-F:.]+$/.test(candidate)) return null;
+  return candidate.toLowerCase();
+}
+function validText(value, max, { required = false, allowNewlines = false } = {}) {
+  if (value === null || value === undefined) return required ? null : '';
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (required && !text) return null;
+  if (text.length > max || CONTROL_RE.test(text) || (!allowNewlines && /[\r\n\t]/.test(text))) return null;
+  return text;
+}
+const MENU_IDS = new Set([
+  'fish', 'fries', 'combo', 'coke', 'fanta_orange',
+  'fanta_pineapple', 'fanta_citron', 'water'
+]);
+const MAX_ITEM_QUANTITY = 20;
+
+function validItems(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MENU_IDS.size) return null;
+  const seen = new Set();
+  const pricedItems = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+        Object.keys(item).length !== 2 || !Object.hasOwn(item, 'id') || !Object.hasOwn(item, 'quantity') ||
+        typeof item.id !== 'string' || !MENU_IDS.has(item.id) || seen.has(item.id) ||
+        !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > MAX_ITEM_QUANTITY) return null;
+    seen.add(item.id);
+    pricedItems.push({ id: item.id, quantity: item.quantity });
+  }
+  return pricedItems;
+}
+function validSubmit(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const allowed = new Set(['customer_name', 'customer_phone', 'items', 'fulfilment', 'delivery_address', 'notes', 'lookup_token', 'turnstile_token']);
+  if (Object.keys(body).some((key) => !allowed.has(key))) return null;
+  const customer_name = validText(body.customer_name, 100, { required: true });
+  const customer_phone = validText(body.customer_phone, 32, { required: true });
+  const items = validItems(body.items);
+  const fulfilment = body.fulfilment;
+  const delivery_address = validText(body.delivery_address, 500, { allowNewlines: true });
+  const notes = validText(body.notes, 500, { allowNewlines: true });
+  const lookup_token = body.lookup_token;
+  const turnstile_token = body.turnstile_token;
+  if (!customer_name || customer_name.length < 1 || !customer_phone || !PHONE_RE.test(customer_phone) ||
+      (customer_phone.match(/[0-9]/g) || []).length < 5 || !items ||
+      fulfilment !== 'delivery' || delivery_address === null || notes === null ||
+      !delivery_address ||
+      typeof lookup_token !== 'string' || !TOKEN_RE.test(lookup_token) ||
+      typeof turnstile_token !== 'string' || turnstile_token.length < 1 || turnstile_token.length > 2048) return null;
+  return {
+    customer_name, customer_phone, items, fulfilment,
+    delivery_address: fulfilment === 'delivery' ? delivery_address : null,
+    notes: notes || null,
+    lookup_token,
+    turnstile_token
+  };
+}
+function validLookup(bod
