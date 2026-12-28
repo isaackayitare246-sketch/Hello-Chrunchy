@@ -1,0 +1,74 @@
+-- Hello Chrunchy: private request-only ordering schema.
+-- Canonical local draft. NOT applied; review/test in a disposable Supabase project first.
+-- Customer RPCs are service_role-only: a trusted, rate-limited Edge Function must
+-- validate abuse controls and call them. Menu prices are rechecked here, never taken from a browser.
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+-- Prevent untrusted roles from creating shadow objects used by SECURITY DEFINER functions.
+revoke create on schema public from public, anon, authenticated;
+revoke create on schema extensions from public, anon, authenticated;
+
+create table if not exists public.order_owners (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  added_at timestamptz not null default now()
+);
+
+create table if not exists public.orders (
+  id uuid primary key default gen_random_uuid(),
+  public_reference text not null unique check (public_reference ~ '^HC-[A-F0-9]{12}$'),
+  lookup_hash text not null check (lookup_hash ~ '^[a-f0-9]{64}$'),
+  customer_name text not null check (char_length(btrim(customer_name)) between 1 and 100),
+  customer_phone text not null check (
+    char_length(btrim(customer_phone)) between 5 and 32
+    and customer_phone ~ '^[0-9+(). -]{5,32}$'
+    and char_length(regexp_replace(customer_phone, '[^0-9]', '', 'g')) >= 5
+  ),
+  items text not null check (char_length(btrim(items)) between 1 and 1200),
+  priced_items jsonb not null default '[]'::jsonb check (jsonb_typeof(priced_items) = 'array'),
+  items_subtotal_rwf integer not null default 0 check (items_subtotal_rwf >= 0),
+  delivery_fee_rwf integer not null default 0 check (delivery_fee_rwf >= 0),
+  total_rwf integer not null default 0 check (total_rwf = items_subtotal_rwf + delivery_fee_rwf),
+  fulfilment text not null constraint orders_delivery_only check (fulfilment = 'delivery'),
+  delivery_address text,
+  notes text,
+  status text not null default 'new'
+    check (status in ('new', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint delivery_needs_address check (
+    delivery_address is not null and char_length(btrim(delivery_address)) between 1 and 500
+  ),
+  constraint note_length check (notes is null or char_length(notes) <= 500)
+);
+-- Idempotent addition for the older local draft table; existing request rows keep
+-- empty pricing snapshots rather than guessing prices for free-text submissions.
+-- Drop the prior permissive fulfilment constraint and reject the migration if any
+-- legacy pickup rows exist; operators must resolve them deliberately before applying.
+alter table public.orders drop constraint if exists orders_fulfilment_check;
+alter table public.orders drop constraint if exists orders_delivery_only;
+alter table public.orders add constraint orders_delivery_only check (fulfilment = 'delivery');
+alter table public.orders drop constraint if exists delivery_needs_address;
+alter table public.orders add constraint delivery_needs_address check (
+  delivery_address is not null and char_length(btrim(delivery_address)) between 1 and 500
+);
+alter table public.orders add column if not exists priced_items jsonb not null default '[]'::jsonb;
+alter table public.orders add column if not exists items_subtotal_rwf integer not null default 0;
+alter table public.orders add column if not exists delivery_fee_rwf integer not null default 0;
+alter table public.orders add column if not exists total_rwf integer not null default 0;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'orders_priced_items_array' and conrelid = 'public.orders'::regclass) then
+    alter table public.orders add constraint orders_priced_items_array check (jsonb_typeof(priced_items) = 'array');
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'orders_nonnegative_pricing' and conrelid = 'public.orders'::regclass) then
+    alter table public.orders add constraint orders_nonnegative_pricing check (
+      items_subtotal_rwf >= 0 and delivery_fee_rwf >= 0 and total_rwf = items_subtotal_rwf + delivery_fee_rwf
+    );
+  end if;
+end $$;
+create index if not exists orders_created_at_desc_idx on public.orders (created_at desc);
+
+alter table public.order_owners enable row level security;
+alter table public.orders enable row level security;
+
+drop policy if exists "owner can read own approval" on publi
