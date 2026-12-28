@@ -1,0 +1,115 @@
+import * as committedConfig from './supabase-config.js';
+import { loadRuntimeConfig } from './runtime-config.js';
+
+const {
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY,
+  SUPABASE_SCHEMA_VERIFIED,
+  OWNER_UI_ENABLED,
+  CUSTOMER_TRACKING_ENABLED,
+  PUBLIC_ORDERING_ENABLED,
+  BUSINESS_DETAILS_VERIFIED,
+  PRIVACY_NOTICE_VERIFIED,
+  ABUSE_PROTECTION_VERIFIED,
+  TURNSTILE_SITE_KEY
+} = await loadRuntimeConfig(committedConfig);
+
+const $ = (selector) => document.querySelector(selector);
+const orderForm = $('#order-form');
+const trackForm = $('#track-form');
+const ownerLogin = $('#owner-login');
+const orderButton = $('#submit-order');
+const trackButton = $('#track-button');
+const ownerButton = $('#owner-signin');
+const toast = $('#toast');
+let client = null;
+let toastTimer;
+let turnstileToken = '';
+let turnstileWidgetId = null;
+
+const hasCredentials = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.length > 20);
+const backendReady = hasCredentials && SUPABASE_SCHEMA_VERIFIED === true;
+const ownerReady = backendReady && OWNER_UI_ENABLED === true;
+const trackingReady = backendReady && CUSTOMER_TRACKING_ENABLED === true;
+// Hard fail-closed staging switch. Enable only after explicit launch approval,
+// Edge Function gateway integration and end-to-end security tests.
+const CUSTOMER_ORDERING_LAUNCH_APPROVED = false;
+const publicReady = CUSTOMER_ORDERING_LAUNCH_APPROVED && backendReady && PUBLIC_ORDERING_ENABLED === true && BUSINESS_DETAILS_VERIFIED === true && PRIVACY_NOTICE_VERIFIED === true && ABUSE_PROTECTION_VERIFIED === true && Boolean(TURNSTILE_SITE_KEY);
+
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3300);
+}
+function showResult(container, content, isError = false) {
+  container.replaceChildren();
+  container.hidden = false;
+  container.classList.toggle('error', isError);
+  if (typeof content === 'string') {
+    const p = document.createElement('p');
+    p.textContent = content;
+    container.append(p);
+  } else {
+    container.append(content);
+  }
+}
+function makeEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+const MENU = [
+  { id: 'fish', label: 'Fish (2 pieces)', price: 9000 },
+  { id: 'fries', label: 'Fries', price: 9000 },
+  { id: 'combo', label: 'Fish and fries combo', price: 17000 },
+  { id: 'coke', label: 'Coke', price: 1500 },
+  { id: 'fanta_orange', label: 'Fanta Orange', price: 1500 },
+  { id: 'fanta_pineapple', label: 'Fanta Pineapple', price: 1500 },
+  { id: 'fanta_citron', label: 'Fanta Citron', price: 1500 },
+  { id: 'water', label: 'Water', price: 1000 }
+];
+const DELIVERY_FEE = 1500;
+const money = (amount) => `RWF ${new Intl.NumberFormat('en-RW').format(amount)}`;
+const menuHost = $('#menu-items');
+function renderMenuPicker() {
+  for (const item of MENU) {
+    const card = makeEl('div', 'menu-card');
+    const copy = makeEl('div', 'menu-card-copy');
+    copy.append(makeEl('b', '', item.label), makeEl('span', 'menu-unit-price', `${money(item.price)} · each`));
+    const quantity = document.createElement('input');
+    quantity.type = 'number';
+    quantity.min = '0';
+    quantity.max = '20';
+    quantity.step = '1';
+    quantity.value = '0';
+    quantity.inputMode = 'numeric';
+    quantity.dataset.menuId = item.id;
+    quantity.setAttribute('aria-label', `${item.label} quantity`);
+    quantity.addEventListener('input', updatePricePreview);
+    const control = makeEl('label', 'quantity-control');
+    control.append(makeEl('span', '', 'Qty'), quantity);
+    card.append(copy, control);
+    menuHost.append(card);
+  }
+}
+function selectedItems() {
+  const selected = [];
+  for (const item of MENU) {
+    const input = menuHost.querySelector(`[data-menu-id="${item.id}"]`);
+    const quantity = Number(input?.value);
+    const valid = Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= 20;
+    input?.setCustomValidity(valid ? '' : 'Enter a whole quantity from 0 to 20.');
+    if (!valid) return null;
+    if (quantity > 0) selected.push({ id: item.id, quantity });
+  }
+  return selected;
+}
+function updatePricePreview() {
+  const choices = selectedItems();
+  const selected = choices || [];
+  const lines = $('#price-lines');
+  lines.replaceChildren();
+  let subtotal = 0;
+  if (choices === null) lines.append(makeEl('p', 'price-empty', 'Use whole qua
