@@ -1,0 +1,88 @@
+ item.' using errcode = '22023';
+    end case;
+    v_line_total := v_quantity * v_unit_price;
+    v_subtotal := v_subtotal + v_line_total;
+    v_seen_ids := array_append(v_seen_ids, v_id);
+    v_priced_items := v_priced_items || jsonb_build_array(jsonb_build_object(
+      'id', v_id, 'name', v_name, 'quantity', v_quantity,
+      'unit_price_rwf', v_unit_price, 'line_total_rwf', v_line_total
+    ));
+    v_items_text := concat_ws(', ', nullif(v_items_text, ''), v_quantity::text || ' x ' || v_name);
+  end loop;
+  if p_fulfilment is distinct from 'delivery' then
+    raise exception 'Delivery is required.' using errcode = '22023';
+  end if;
+  v_address := nullif(btrim(p_delivery_address), '');
+  if v_address is null or char_length(v_address) > 500 then
+    raise exception 'A delivery location is required.' using errcode = '22023';
+  end if;
+  v_delivery_fee := 1500;
+  v_total := v_subtotal + v_delivery_fee;
+  v_notes := nullif(btrim(p_notes), '');
+  if v_notes is not null and char_length(v_notes) > 500 then
+    raise exception 'The note is too long.' using errcode = '22023';
+  end if;
+  -- app.js generates exactly 18 cryptographically random bytes, base64url-encoded.
+  if p_lookup_token is null or p_lookup_token !~ '^[A-Za-z0-9_-]{24}$' then
+    raise exception 'A valid private access code is required.' using errcode = '22023';
+  end if;
+
+  v_reference := 'HC-' || upper(encode(extensions.gen_random_bytes(6), 'hex'));
+  v_lookup_hash := encode(extensions.digest(convert_to(p_lookup_token, 'UTF8'), 'sha256'), 'hex');
+  insert into public.orders (
+    public_reference, lookup_hash, customer_name, customer_phone, items, priced_items,
+    items_subtotal_rwf, delivery_fee_rwf, total_rwf, fulfilment, delivery_address, notes
+  ) values (
+    v_reference, v_lookup_hash, btrim(p_customer_name), btrim(p_customer_phone), v_items_text, v_priced_items,
+    v_subtotal, v_delivery_fee, v_total, p_fulfilment, v_address, v_notes
+  );
+  return v_reference;
+end;
+$$;
+
+-- Returns only request-safe fields, never name, phone, address, notes or token hash.
+drop function if exists public.get_order_status(text,text);
+create function public.get_order_status(p_reference text, p_lookup_token text)
+returns table (public_reference text, items text, priced_items jsonb, total_rwf integer, fulfilment text, status text, created_at timestamptz)
+language plpgsql stable security definer
+set search_path = public, extensions, pg_temp
+as $$
+begin
+  if p_reference is null or btrim(p_reference) !~ '^HC-[A-Fa-f0-9]{12}$'
+     or p_lookup_token is null or p_lookup_token !~ '^[A-Za-z0-9_-]{24}$' then
+    return;
+  end if;
+  return query
+    select o.public_reference, o.items, o.priced_items, o.total_rwf, o.fulfilment, o.status, o.created_at
+    from public.orders o
+    where o.public_reference = upper(btrim(p_reference))
+      and o.lookup_hash = encode(extensions.digest(convert_to(p_lookup_token, 'UTF8'), 'sha256'), 'hex')
+    limit 1;
+end;
+$$;
+
+create or replace function public.touch_order_updated_at()
+returns trigger language plpgsql set search_path = public, pg_temp
+as $$ begin new.updated_at := now(); return new; end; $$;
+drop trigger if exists touch_order_updated_at on public.orders;
+create trigger touch_order_updated_at before update on public.orders
+  for each row execute function public.touch_order_updated_at();
+
+-- No direct anonymous/authenticated access to order rows or customer RPCs.
+revoke all on table public.orders from public, anon, authenticated;
+revoke all on table public.order_owners from public, anon, authenticated;
+grant select (id, public_reference, customer_name, customer_phone, items, priced_items,
+              items_subtotal_rwf, delivery_fee_rwf, total_rwf, fulfilment,
+              delivery_address, notes, status, created_at)
+  on table public.orders to authenticated;
+grant update (status) on table public.orders to authenticated;
+grant select (user_id) on table public.order_owners to authenticated;
+grant usage on schema public to anon, authenticated;
+
+revoke all on function public.submit_order(text,text,jsonb,text,text,text,text) from public, anon, authenticated;
+revoke all on function public.get_order_status(text,text) from public, anon, authenticated;
+grant execute on function public.submit_order(text,text,jsonb,text,text,text,text) to service_role;
+grant execute on function public.get_order_status(text,text) to service_role;
+
+-- Admin-only enrollment after creating the owner in Supabase Auth:
+-- insert into public.order_owners (user_id) v
