@@ -1,0 +1,7 @@
+# Public request endpoints implement their own strict CORS, origin, CAPTCHA,
+# rate-limit and payload checks. Browser calls carry the publishable/anon key.
+[functions.submit-order]
+verify_jwt = false
+
+[functions.get-order-status]
+verify_jwt = false

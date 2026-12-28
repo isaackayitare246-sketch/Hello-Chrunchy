@@ -1,0 +1,59 @@
+ects invalid CAPTCHA host/action and never reaches insert RPC', async () => {
+  const mock = fakeFetch({ captcha: { success: true, hostname: 'attacker.example', action: 'order_request' } });
+  const response = await createSubmitHandler({ env, fetchImpl: mock.fetchImpl })(request('submit-order', goodSubmit));
+  assert.equal(response.status, 400);
+  assert.equal(mock.calls.some((c) => c.url.includes('/rpc/submit_order')), false);
+});
+
+test('submit enforces atomic server-side rate limit before CAPTCHA or order insert', async () => {
+  const mock = fakeFetch({ rate: false });
+  const response = await createSubmitHandler({ env, fetchImpl: mock.fetchImpl })(request('submit-order', goodSubmit));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('retry-after'), '600');
+  assert.equal(mock.calls.length, 1);
+});
+
+test('status lookup returns an explicit safe projection only', async () => {
+  const mock = fakeFetch({ rows: [{
+    public_reference: 'HC-A1B2C3D4E5F6', items: '2 x Fish (2 pieces), 1 x Coke',
+    priced_items: [{ id: 'fish', name: 'Fish (2 pieces)', quantity: 2, unit_price_rwf: 9000, line_total_rwf: 18000 }],
+    total_rwf: 21000, fulfilment: 'delivery', status: 'new', created_at: '2026-12-27T12:00:00Z', customer_name: 'Sensitive',
+    customer_phone: '12345', delivery_address: 'private address', notes: 'private note', lookup_hash: 'hash'
+  }] });
+  const response = await createStatusHandler({ env, fetchImpl: mock.fetchImpl })(request('get-order-status', { reference: 'hc-a1b2c3d4e5f6', lookup_token: goodSubmit.lookup_token }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { request: {
+    public_reference: 'HC-A1B2C3D4E5F6', items: '2 x Fish (2 pieces), 1 x Coke',
+    priced_items: [{ id: 'fish', name: 'Fish (2 pieces)', quantity: 2, unit_price_rwf: 9000, line_total_rwf: 18000 }],
+    total_rwf: 21000, fulfilment: 'delivery', status: 'new', created_at: '2026-12-27T12:00:00Z'
+  } });
+  assert.equal(mock.calls.filter((c) => c.url.includes('/rpc/consume_order_rate_limit')).length, 2);
+  assert.equal(JSON.parse(mock.calls.find((c) => c.url.includes('/rpc/get_order_status')).options.body).p_reference, 'HC-A1B2C3D4E5F6');
+});
+
+test('status miss is indistinguishable from a wrong access code', async () => {
+  const mock = fakeFetch({ rows: [] });
+  const response = await createStatusHandler({ env, fetchImpl: mock.fetchImpl })(request('get-order-status', { reference: 'HC-A1B2C3D4E5F6', lookup_token: goodSubmit.lookup_token }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { request: null });
+});
+
+test('status lookup rate limits by IP and reference; malformed lookups do not call RPC', async () => {
+  const limited = fakeFetch({ rate: false });
+  const response = await createStatusHandler({ env, fetchImpl: limited.fetchImpl })(request('get-order-status', { reference: 'HC-A1B2C3D4E5F6', lookup_token: goodSubmit.lookup_token }));
+  assert.equal(response.status, 429);
+  assert.equal(limited.calls.some((c) => c.url.includes('/rpc/get_order_status')), false);
+  assert.equal(validLookup({ reference: 'HC-123456789ABC', lookup_token: 'bad', extra: true }), null);
+});
+
+test('origin, method, JSON limits and missing secrets fail closed', async () => {
+  const handler = createSubmitHandler({ env, fetchImpl: fakeFetch().fetchImpl });
+  assert.equal((await handler(request('submit-order', goodSubmit, { origin: 'https://evil.example' }))).status, 403);
+  assert.equal((await handler(new Request('https://edge.example/', { method: 'GET', headers: { origin } }))).status, 405);
+  const oversized = await handler(new Request('https://edge.example/', { method: 'POST', headers: { ...headers, 'content-length': '9000' }, body: '{}' }));
+  assert.equal(oversized.status, 400);
+  const streamedOversized = await handler(new Request('https://edge.example/', { method: 'POST', headers, body: JSON.stringify({ extra: 'x'.repeat(9000) }) }));
+  assert.equal(streamedOversized.status, 400);
+  const unconfigured = createStatusHandler({ env: { ...env, RATE_LIMIT_HMAC_SECRET: '' }, fetchImpl: fakeFetch().fetchImpl });
+  assert.equal((await unconfigured(request('get-order-status', {}))).status, 503);
+});
