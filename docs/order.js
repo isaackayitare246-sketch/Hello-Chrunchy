@@ -6,7 +6,27 @@
   const WHATSAPP_BASE = 'https://wa.me/250788861999';
   const menuPage = document.getElementById('page-menu');
   const form = document.getElementById('whatsapp-order-form');
+  // Exact verified HTTPS checkout origin only; never append cart or customer data.
+  const WEBSITE_ORDER_URL = 'https://voluble-crostata-ee7dd1.netlify.app/';
+  const websiteOrderButton = document.getElementById('website-order-link');
+  const websiteOrderStatus = document.getElementById('website-order-status');
   if (!menuPage || !form) return;
+
+  if (websiteOrderButton && websiteOrderStatus && WEBSITE_ORDER_URL) {
+    try {
+      const target = new URL(WEBSITE_ORDER_URL);
+      if (target.protocol === 'https:' && target.hostname === 'voluble-crostata-ee7dd1.netlify.app') {
+        websiteOrderButton.disabled = false;
+        websiteOrderButton.textContent = 'Continue to website order';
+        websiteOrderStatus.textContent = 'Your current selections and details are not transferred. Select items again and enter delivery details on the website. Orders are requests, not confirmations; Kigali delivery is 1,500 RWF. Payment is handled manually after confirmation.';
+        websiteOrderButton.addEventListener('click', () => {
+          window.open(target.href, '_blank', 'noopener,noreferrer');
+        });
+      }
+    } catch (_) {
+      // Invalid/unverified destination fails closed: leave the option disabled.
+    }
+  }
 
   const cards = Array.from(menuPage.querySelectorAll('#menu-list article[data-name][data-price]'));
   const cta = document.getElementById('view-order-btn');
